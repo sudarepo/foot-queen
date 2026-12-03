@@ -7,10 +7,10 @@ use App\Filament\Widgets\ChaturbateStatsWidget;
 use App\Filament\Widgets\TrafficByCountryWidget;
 use App\Filament\Widgets\TrafficStatsWidget;
 use App\Filament\Widgets\TrafficTrendChartWidget;
-use App\Models\PageViewEvent;
 use App\Models\Site;
 use App\Services\CountryDetector;
 use App\Services\DeviceDetector;
+use App\Services\TrafficSummary;
 use BackedEnum;
 use Filament\Actions\Action;
 use Filament\Forms\Components\DatePicker;
@@ -75,9 +75,9 @@ class StatsDashboard extends Page
                         ->helperText('Events logged before '.DeviceDetector::TRACKING_SINCE.' have no device recorded and drop out of a filtered view.'),
                     Select::make('country')
                         ->label('Country')
-                        ->options(fn (): array => CountryDetector::options(PageViewEvent::query()
-                            ->when(Auth::user()?->administeredSiteIds() !== null, fn ($query) => $query->whereIn('site_id', Auth::user()->administeredSiteIds()))
-                            ->whereNotNull('country')
+                        ->options(fn (): array => CountryDetector::options(TrafficSummary::query([], Auth::user()?->administeredSiteIds())
+                            ->where('pageviews', '>', 0)
+                            ->where('country', '!=', '')
                             ->distinct()
                             ->pluck('country')))
                         ->searchable()
@@ -110,6 +110,7 @@ class StatsDashboard extends Page
                     Text::make('Payout figures exclude settlement rows (payout requests, adjustments, cashed-out tokens) — those are money moving out, not money earned, and mixing them in would understate revenue on days a payout was requested.'),
                 ]),
             Section::make('Site traffic')
+                ->description(fn (): string => TrafficSummary::freshness())
                 ->schema($this->getWidgetsSchemaComponents([
                     TrafficStatsWidget::class,
                     TrafficTrendChartWidget::class,

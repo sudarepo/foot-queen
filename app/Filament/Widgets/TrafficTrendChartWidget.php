@@ -2,8 +2,7 @@
 
 namespace App\Filament\Widgets;
 
-use App\Models\PageViewEvent;
-use Carbon\CarbonImmutable;
+use App\Services\TrafficSummary;
 use Carbon\CarbonPeriod;
 use Filament\Widgets\ChartWidget;
 use Filament\Widgets\Concerns\InteractsWithPageFilters;
@@ -24,21 +23,12 @@ class TrafficTrendChartWidget extends ChartWidget
 
     protected function getData(): array
     {
-        $siteId = $this->pageFilters['site_id'] ?? null;
-        $siteIds = Auth::user()?->administeredSiteIds();
-        $device = $this->pageFilters['device'] ?? null;
-        $country = $this->pageFilters['country'] ?? null;
         $from = $this->pageFilters['from'] ?? now()->subDays(30)->toDateString();
         $until = $this->pageFilters['until'] ?? now()->toDateString();
 
-        $counts = PageViewEvent::query()
-            ->when($siteId, fn ($q) => $q->where('site_id', $siteId))
-            ->when($siteIds !== null, fn ($q) => $q->whereIn('site_id', $siteIds ?? []))
-            ->when($device, fn ($q) => $q->where('device', $device))
-            ->when($country, fn ($q) => $q->where('country', $country))
-            ->where('created_at', '>=', CarbonImmutable::parse($from)->startOfDay())
-            ->where('created_at', '<', CarbonImmutable::parse($until)->startOfDay()->addDay())
-            ->selectRaw('DATE(created_at) as day, count(*) as aggregate')
+        $filters = array_merge($this->pageFilters ?? [], ['from' => $from, 'until' => $until]);
+        $counts = TrafficSummary::query($filters, Auth::user()?->administeredSiteIds())
+            ->selectRaw('day, sum(pageviews) as aggregate')
             ->groupBy('day')
             ->orderBy('day')
             ->pluck('aggregate', 'day');

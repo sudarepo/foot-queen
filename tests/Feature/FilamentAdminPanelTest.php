@@ -486,6 +486,8 @@ class FilamentAdminPanelTest extends TestCase
             PageViewEvent::create(['site_id' => $other->id, 'page' => 'grid', 'created_at' => now()]);
         }
 
+        $this->artisan('traffic:summarize')->assertSuccessful();
+
         Livewire::actingAs($user)
             ->test(TrafficStatsWidget::class, ['pageFilters' => ['site_id' => $site->id]])
             ->assertSeeHtml('1 page loads in range')
