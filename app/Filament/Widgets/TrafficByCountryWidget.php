@@ -2,13 +2,10 @@
 
 namespace App\Filament\Widgets;
 
-use App\Models\CamClickEvent;
-use App\Models\PageViewEvent;
 use App\Services\CountryDetector;
-use Carbon\CarbonImmutable;
+use App\Services\TrafficSummary;
 use Filament\Widgets\ChartWidget;
 use Filament\Widgets\Concerns\InteractsWithPageFilters;
-use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Auth;
 
 /**
@@ -85,24 +82,13 @@ class TrafficByCountryWidget extends ChartWidget
      */
     public static function breakdown(array $filters, ?array $siteIds): array
     {
-        $scope = fn (Builder $query) => $query
-            ->when($filters['site_id'] ?? null, fn ($q, $siteId) => $q->where('site_id', $siteId))
-            ->when($siteIds !== null, fn ($q) => $q->whereIn('site_id', $siteIds ?? []))
-            ->when($filters['device'] ?? null, fn ($q, $device) => $q->where('device', $device))
-            ->when($filters['country'] ?? null, fn ($q, $country) => $q->where('country', $country))
-            ->when($filters['from'] ?? null, fn ($q, $from) => $q->where('created_at', '>=', CarbonImmutable::parse($from)->startOfDay()))
-            ->when($filters['until'] ?? null, fn ($q, $until) => $q->where('created_at', '<', CarbonImmutable::parse($until)->startOfDay()->addDay()));
-
-        $views = PageViewEvent::query()->tap($scope)
-            ->selectRaw('country, count(*) as aggregate')->groupBy('country')->pluck('aggregate', 'country');
-        $clicks = CamClickEvent::query()->tap($scope)
-            ->selectRaw('country, count(*) as aggregate')->groupBy('country')->pluck('aggregate', 'country');
-
-        $rows = $views->keys()->merge($clicks->keys())->unique()
-            ->map(fn (?string $country): array => [
-                'country' => $country ?: null,
-                'pageviews' => (int) ($views[$country] ?? 0),
-                'clicks' => (int) ($clicks[$country] ?? 0),
+        $rows = TrafficSummary::query($filters, $siteIds)
+            ->selectRaw('country, sum(pageviews) as pageviews, sum(clicks) as clicks')
+            ->groupBy('country')->get()
+            ->map(fn ($row): array => [
+                'country' => $row->country ?: null,
+                'pageviews' => (int) $row->pageviews,
+                'clicks' => (int) $row->clicks,
             ])
             ->sortByDesc('pageviews')
             ->values();

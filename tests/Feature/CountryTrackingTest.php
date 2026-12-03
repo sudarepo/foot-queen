@@ -130,6 +130,8 @@ class CountryTrackingTest extends TestCase
         $this->views($site, ['US' => 4, 'DE' => 2, null => 1]);
         $this->clicks($site, ['US' => 1, 'DE' => 1]);
 
+        $this->artisan('traffic:summarize')->assertSuccessful();
+
         $rows = collect(TrafficByCountryWidget::breakdown([], null))->keyBy('label');
 
         $this->assertSame(['United States', 'Germany', 'Unknown'], $rows->keys()->all());
@@ -145,6 +147,8 @@ class CountryTrackingTest extends TestCase
         $this->views($site, ['US' => 3, 'DE' => 2]);
         $this->views($other, ['US' => 5]);
 
+        $this->artisan('traffic:summarize')->assertSuccessful();
+
         $this->assertSame(
             [['country' => 'US', 'pageviews' => 3, 'clicks' => 0, 'label' => 'United States', 'ctr' => 0.0]],
             TrafficByCountryWidget::breakdown(['country' => 'US'], [$site->id]),
@@ -156,6 +160,8 @@ class CountryTrackingTest extends TestCase
         $site = Site::factory()->create();
         $codes = ['US', 'DE', 'FR', 'GB', 'CA', 'AU', 'NL', 'BE', 'ES', 'IT', 'SE', 'NO', 'DK', 'FI', 'PL', 'BR', 'MX'];
         $this->views($site, collect($codes)->mapWithKeys(fn (string $code, int $index) => [$code => 20 - $index])->all());
+
+        $this->artisan('traffic:summarize')->assertSuccessful();
 
         $rows = TrafficByCountryWidget::breakdown([], null);
 

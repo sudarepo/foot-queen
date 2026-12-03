@@ -64,3 +64,9 @@ Schedule::command('queue:work --stop-when-empty --max-time=840 --timeout=900')
  * Skips itself when no MaxMind license key is configured.
  */
 Schedule::command('geoip:update')->weekly()->withoutOverlapping(10);
+
+Schedule::command('traffic:summarize')->everyMinute()->withoutOverlapping(5)->runInBackground();
+
+if (config('traffic-summaries.backfill')) {
+    Schedule::command('traffic:summarize --history')->everyMinute()->withoutOverlapping(5)->runInBackground();
+}
