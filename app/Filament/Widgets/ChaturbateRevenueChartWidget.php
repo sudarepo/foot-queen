@@ -11,6 +11,8 @@ class ChaturbateRevenueChartWidget extends ChartWidget
 {
     use InteractsWithPageFilters;
 
+    protected ?string $pollingInterval = null;
+
     protected ?string $heading = 'Chaturbate payout over time (account-wide)';
 
     protected function getType(): string
