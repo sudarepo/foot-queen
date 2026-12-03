@@ -5,6 +5,7 @@ namespace App\Filament\Widgets;
 use App\Models\CamClickEvent;
 use App\Models\PageViewEvent;
 use App\Services\CountryDetector;
+use Carbon\CarbonImmutable;
 use Filament\Widgets\ChartWidget;
 use Filament\Widgets\Concerns\InteractsWithPageFilters;
 use Illuminate\Database\Eloquent\Builder;
@@ -19,6 +20,8 @@ use Illuminate\Support\Facades\Auth;
 class TrafficByCountryWidget extends ChartWidget
 {
     use InteractsWithPageFilters;
+
+    protected ?string $pollingInterval = null;
 
     /**
      * Past this many bars the labels stop being readable; the long tail is
@@ -87,8 +90,8 @@ class TrafficByCountryWidget extends ChartWidget
             ->when($siteIds !== null, fn ($q) => $q->whereIn('site_id', $siteIds ?? []))
             ->when($filters['device'] ?? null, fn ($q, $device) => $q->where('device', $device))
             ->when($filters['country'] ?? null, fn ($q, $country) => $q->where('country', $country))
-            ->when($filters['from'] ?? null, fn ($q, $from) => $q->whereDate('created_at', '>=', $from))
-            ->when($filters['until'] ?? null, fn ($q, $until) => $q->whereDate('created_at', '<=', $until));
+            ->when($filters['from'] ?? null, fn ($q, $from) => $q->where('created_at', '>=', CarbonImmutable::parse($from)->startOfDay()))
+            ->when($filters['until'] ?? null, fn ($q, $until) => $q->where('created_at', '<', CarbonImmutable::parse($until)->startOfDay()->addDay()));
 
         $views = PageViewEvent::query()->tap($scope)
             ->selectRaw('country, count(*) as aggregate')->groupBy('country')->pluck('aggregate', 'country');

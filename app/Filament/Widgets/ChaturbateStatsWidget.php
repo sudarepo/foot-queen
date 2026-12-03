@@ -11,6 +11,8 @@ class ChaturbateStatsWidget extends StatsOverviewWidget
 {
     use InteractsWithPageFilters;
 
+    protected ?string $pollingInterval = null;
+
     protected static bool $isLazy = false;
 
     /**

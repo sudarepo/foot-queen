@@ -3,6 +3,7 @@
 namespace App\Filament\Widgets;
 
 use App\Models\PageViewEvent;
+use Carbon\CarbonImmutable;
 use Carbon\CarbonPeriod;
 use Filament\Widgets\ChartWidget;
 use Filament\Widgets\Concerns\InteractsWithPageFilters;
@@ -11,6 +12,8 @@ use Illuminate\Support\Facades\Auth;
 class TrafficTrendChartWidget extends ChartWidget
 {
     use InteractsWithPageFilters;
+
+    protected ?string $pollingInterval = null;
 
     protected ?string $heading = 'Pageviews over time';
 
@@ -33,8 +36,8 @@ class TrafficTrendChartWidget extends ChartWidget
             ->when($siteIds !== null, fn ($q) => $q->whereIn('site_id', $siteIds ?? []))
             ->when($device, fn ($q) => $q->where('device', $device))
             ->when($country, fn ($q) => $q->where('country', $country))
-            ->whereDate('created_at', '>=', $from)
-            ->whereDate('created_at', '<=', $until)
+            ->where('created_at', '>=', CarbonImmutable::parse($from)->startOfDay())
+            ->where('created_at', '<', CarbonImmutable::parse($until)->startOfDay()->addDay())
             ->selectRaw('DATE(created_at) as day, count(*) as aggregate')
             ->groupBy('day')
             ->orderBy('day')

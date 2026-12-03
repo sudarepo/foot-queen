@@ -4,6 +4,7 @@ namespace App\Filament\Widgets;
 
 use App\Models\CamClickEvent;
 use App\Models\PageViewEvent;
+use Carbon\CarbonImmutable;
 use Filament\Widgets\Concerns\InteractsWithPageFilters;
 use Filament\Widgets\StatsOverviewWidget;
 use Filament\Widgets\StatsOverviewWidget\Stat;
@@ -13,6 +14,8 @@ use Illuminate\Support\Facades\Auth;
 class TrafficStatsWidget extends StatsOverviewWidget
 {
     use InteractsWithPageFilters;
+
+    protected ?string $pollingInterval = null;
 
     // Cheap aggregate counts on a low-traffic admin page — not worth the
     // lazy-load pop-in delay.
@@ -33,14 +36,16 @@ class TrafficStatsWidget extends StatsOverviewWidget
                 ->when($siteIds !== null, fn ($q) => $q->whereIn('site_id', $siteIds ?? []))
                 ->when($device, fn ($q) => $q->where('device', $device))
                 ->when($country, fn ($q) => $q->where('country', $country))
-                ->when($from, fn ($q) => $q->whereDate('created_at', '>=', $from))
-                ->when($until, fn ($q) => $q->whereDate('created_at', '<=', $until));
+                ->when($from, fn ($q) => $q->where('created_at', '>=', CarbonImmutable::parse($from)->startOfDay()))
+                ->when($until, fn ($q) => $q->where('created_at', '<', CarbonImmutable::parse($until)->startOfDay()->addDay()));
         };
 
-        $views = PageViewEvent::query()->tap($scope);
-        $totalViews = (clone $views)->count();
-        $mobileViews = (clone $views)->where('device', 'mobile')->count();
-        $desktopViews = (clone $views)->where('device', 'desktop')->count();
+        $views = PageViewEvent::query()->tap($scope)->toBase()
+            ->selectRaw("count(*) as total, count(case when device = 'mobile' then 1 end) as mobile, count(case when device = 'desktop' then 1 end) as desktop")
+            ->first();
+        $totalViews = (int) $views->total;
+        $mobileViews = (int) $views->mobile;
+        $desktopViews = (int) $views->desktop;
 
         $clicks = CamClickEvent::query()->tap($scope);
         $totalClicks = (clone $clicks)->count();
