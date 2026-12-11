@@ -4,6 +4,8 @@ namespace App\Filament\Widgets;
 
 use App\Services\CountryDetector;
 use App\Services\TrafficSummary;
+use Carbon\CarbonPeriod;
+use Filament\Support\RawJs;
 use Filament\Widgets\ChartWidget;
 use Filament\Widgets\Concerns\InteractsWithPageFilters;
 use Illuminate\Support\Facades\Auth;
@@ -15,87 +17,76 @@ class TrafficByCountryWidget extends ChartWidget
     protected ?string $pollingInterval = null;
 
     /**
-     * Past this many bars the labels stop being readable; the long tail is
+     * Past this many countries the labels stop being readable; the long tail is
      * folded into "Other" so the totals still add up.
      */
     public const TOP_COUNTRIES = 15;
 
     protected static bool $isLazy = false;
 
-    protected ?string $heading = 'Pageview share by country';
+    protected ?string $heading = 'Daily pageviews by country';
 
-    protected ?string $description = 'Each country’s percentage of all pageviews matching the current filters.';
+    protected ?string $description = 'Each bar is one day of pageviews. Hover over a country to see its count and share of that day.';
 
     protected function getType(): string
     {
         return 'bar';
     }
 
-    /**
-     * @return array<string, mixed>
-     */
-    protected function getOptions(): array
+    protected function getOptions(): RawJs
     {
-        return ['indexAxis' => 'y'];
+        return RawJs::make(<<<'JS'
+        ({
+            scales: { x: { stacked: true }, y: { stacked: true, beginAtZero: true, title: { display: true, text: 'Pageviews' } } },
+            plugins: { tooltip: { callbacks: { label(context) {
+                const index = context.dataIndex;
+                const total = context.chart.data.datasets.reduce((sum, series) => sum + series.data[index], 0);
+                const count = context.parsed.y;
+                const share = total ? (100 * count / total).toFixed(2) : '0.00';
+                return context.dataset.label + ': ' + count.toLocaleString() + ' pageviews (' + share + '%)';
+            } } } }
+        })
+        JS);
     }
 
-    /**
-     * @return array{datasets: array<int, array<string, mixed>>, labels: array<int, string>}
-     */
     protected function getData(): array
     {
-        $rows = self::breakdown($this->pageFilters ?? [], Auth::user()?->administeredSiteIds());
-
-        return [
-            'datasets' => [
-                [
-                    'label' => 'Share of pageviews (%)',
-                    'data' => array_column($rows, 'share'),
-                    'backgroundColor' => '#e85d22',
-                ],
-            ],
-            'labels' => array_map(
-                fn (array $row): string => $row['label']." · {$row['share']}%",
-                $rows,
-            ),
-        ];
+        return self::dailyChart($this->pageFilters ?? [], Auth::user()?->administeredSiteIds());
     }
 
-    /**
-     * Pageviews and percentage of filtered pageviews per country, busiest first, with anything
-     * past the top TOP_COUNTRIES folded into one "Other" row.
-     *
-     * @param  array<string, mixed>  $filters  the page's filters (site_id, device, country, from, until)
-     * @param  array<int, int>|null  $siteIds  sites the viewer may see; null for an admin
-     * @return array<int, array{country: ?string, label: string, pageviews: int, share: float}>
-     */
-    public static function breakdown(array $filters, ?array $siteIds): array
+    public static function dailyChart(array $filters, ?array $siteIds): array
     {
-        $rows = TrafficSummary::query($filters, $siteIds)
-            ->selectRaw('country, sum(pageviews) as pageviews')
-            ->groupBy('country')->havingRaw('sum(pageviews) > 0')->get()
-            ->map(fn ($row): array => [
-                'country' => $row->country ?: null,
-                'pageviews' => (int) $row->pageviews,
-            ])
-            ->sortByDesc('pageviews')
-            ->values();
-
-        $total = $rows->sum('pageviews');
-        $top = $rows->take(self::TOP_COUNTRIES);
-        $rest = $rows->slice(self::TOP_COUNTRIES);
-
-        if ($rest->isNotEmpty()) {
-            $top->push([
-                'country' => 'other',
-                'pageviews' => $rest->sum('pageviews'),
-            ]);
+        $filters['from'] ??= now()->subDays(30)->toDateString();
+        $filters['until'] ??= now()->toDateString();
+        $days = [];
+        foreach (CarbonPeriod::create($filters['from'], $filters['until']) as $day) {
+            $days[] = $day->toDateString();
         }
 
-        return $top->map(fn (array $row): array => [
-            ...$row,
-            'label' => $row['country'] === 'other' ? 'Other' : CountryDetector::name($row['country']),
-            'share' => round(100 * $row['pageviews'] / $total, 2),
-        ])->all();
+        $rows = TrafficSummary::query($filters, $siteIds)
+            ->selectRaw('day, country, sum(pageviews) as views')
+            ->groupBy('day', 'country')->havingRaw('sum(pageviews) > 0')->orderBy('country')->get();
+
+        $ranked = $rows->groupBy('country')->map(fn ($rows) => $rows->sum('views'))->sortDesc();
+        $countries = $ranked->take(self::TOP_COUNTRIES)->keys()->all();
+        $series = array_fill_keys($countries, array_fill_keys($days, 0));
+        if ($ranked->count() > self::TOP_COUNTRIES) {
+            $series['other'] = array_fill_keys($days, 0);
+        }
+        foreach ($rows as $row) {
+            $key = in_array($row->country ?? '', $countries, true) ? ($row->country ?? '') : 'other';
+            $series[$key][$row->day] += (int) $row->views;
+        }
+
+        $datasets = [];
+        foreach ($series as $code => $counts) {
+            $datasets[] = [
+                'label' => $code === 'other' ? 'Other' : CountryDetector::name($code ?: null),
+                'data' => array_values($counts),
+                'backgroundColor' => $code === 'other' ? '#888888' : sprintf('hsl(%d, 65%%, 48%%)', (count($datasets) * 137) % 360),
+            ];
+        }
+
+        return ['labels' => $days, 'datasets' => $datasets];
     }
 }
