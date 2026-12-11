@@ -132,12 +132,11 @@ class CountryTrackingTest extends TestCase
 
         $this->artisan('traffic:summarize')->assertSuccessful();
 
-        $rows = collect(TrafficByCountryWidget::breakdown([], null))->keyBy('label');
-
-        $this->assertSame(['United States', 'Germany', 'Unknown'], $rows->keys()->all());
-        $this->assertSame(['country' => 'US', 'pageviews' => 4, 'label' => 'United States', 'share' => 57.14], $rows['United States']);
-        $this->assertSame(28.57, $rows['Germany']['share']);
-        $this->assertSame(1, $rows['Unknown']['pageviews']);
+        $today = now()->toDateString();
+        $yesterday = now()->subDay()->toDateString();
+        $chart = TrafficByCountryWidget::dailyChart(['from' => $yesterday, 'until' => $today], null);
+        $this->assertSame([$yesterday, $today], $chart['labels']);
+        $this->assertSame(['United States' => [0, 4], 'Germany' => [0, 2], 'Unknown' => [0, 1]], array_column($chart['datasets'], 'data', 'label'));
     }
 
     public function test_the_country_breakdown_honours_the_page_filters_and_site_access(): void
@@ -149,10 +148,8 @@ class CountryTrackingTest extends TestCase
 
         $this->artisan('traffic:summarize')->assertSuccessful();
 
-        $this->assertSame(
-            [['country' => 'US', 'pageviews' => 3, 'label' => 'United States', 'share' => 100.0]],
-            TrafficByCountryWidget::breakdown(['country' => 'US'], [$site->id]),
-        );
+        $chart = TrafficByCountryWidget::dailyChart(['country' => 'US', 'from' => now()->toDateString()], [$site->id]);
+        $this->assertSame(['United States' => [3]], array_column($chart['datasets'], 'data', 'label'));
     }
 
     public function test_the_country_breakdown_folds_the_long_tail_into_other(): void
@@ -163,12 +160,11 @@ class CountryTrackingTest extends TestCase
 
         $this->artisan('traffic:summarize')->assertSuccessful();
 
-        $rows = TrafficByCountryWidget::breakdown([], null);
+        $rows = TrafficByCountryWidget::dailyChart(['from' => now()->toDateString()], null)['datasets'];
 
         $this->assertCount(TrafficByCountryWidget::TOP_COUNTRIES + 1, $rows);
         $this->assertSame('Other', end($rows)['label']);
-        $this->assertSame(4.41, end($rows)['share']);
-        $this->assertSame(5 + 4, end($rows)['pageviews']);
+        $this->assertSame([5 + 4], end($rows)['data']);
     }
 
     public function test_the_stats_dashboard_renders_with_a_country_filter(): void
@@ -178,7 +174,7 @@ class CountryTrackingTest extends TestCase
         $this->actingAs(User::factory()->create(['is_admin' => true]))
             ->get('/admin/stats-dashboard?filters[country]=US')
             ->assertOk()
-            ->assertSee('Pageview share by country');
+            ->assertSee('Daily pageviews by country');
     }
 
     public function test_mcp_traffic_stats_filter_and_break_down_by_country(): void
