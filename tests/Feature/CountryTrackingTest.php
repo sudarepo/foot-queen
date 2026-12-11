@@ -124,7 +124,7 @@ class CountryTrackingTest extends TestCase
         $this->assertSame(['DE' => 'Germany', 'US' => 'United States'], CountryDetector::options(['US', null, 'DE', 'US']));
     }
 
-    public function test_the_country_breakdown_counts_views_clicks_and_ctr_per_country(): void
+    public function test_the_country_breakdown_shows_each_countrys_share_of_pageviews(): void
     {
         $site = Site::factory()->create();
         $this->views($site, ['US' => 4, 'DE' => 2, null => 1]);
@@ -135,8 +135,8 @@ class CountryTrackingTest extends TestCase
         $rows = collect(TrafficByCountryWidget::breakdown([], null))->keyBy('label');
 
         $this->assertSame(['United States', 'Germany', 'Unknown'], $rows->keys()->all());
-        $this->assertSame(['country' => 'US', 'pageviews' => 4, 'clicks' => 1, 'label' => 'United States', 'ctr' => 25.0], $rows['United States']);
-        $this->assertSame(50.0, $rows['Germany']['ctr']);
+        $this->assertSame(['country' => 'US', 'pageviews' => 4, 'label' => 'United States', 'share' => 57.14], $rows['United States']);
+        $this->assertSame(28.57, $rows['Germany']['share']);
         $this->assertSame(1, $rows['Unknown']['pageviews']);
     }
 
@@ -150,7 +150,7 @@ class CountryTrackingTest extends TestCase
         $this->artisan('traffic:summarize')->assertSuccessful();
 
         $this->assertSame(
-            [['country' => 'US', 'pageviews' => 3, 'clicks' => 0, 'label' => 'United States', 'ctr' => 0.0]],
+            [['country' => 'US', 'pageviews' => 3, 'label' => 'United States', 'share' => 100.0]],
             TrafficByCountryWidget::breakdown(['country' => 'US'], [$site->id]),
         );
     }
@@ -167,6 +167,7 @@ class CountryTrackingTest extends TestCase
 
         $this->assertCount(TrafficByCountryWidget::TOP_COUNTRIES + 1, $rows);
         $this->assertSame('Other', end($rows)['label']);
+        $this->assertSame(4.41, end($rows)['share']);
         $this->assertSame(5 + 4, end($rows)['pageviews']);
     }
 
@@ -177,7 +178,7 @@ class CountryTrackingTest extends TestCase
         $this->actingAs(User::factory()->create(['is_admin' => true]))
             ->get('/admin/stats-dashboard?filters[country]=US')
             ->assertOk()
-            ->assertSee('Traffic by country');
+            ->assertSee('Pageview share by country');
     }
 
     public function test_mcp_traffic_stats_filter_and_break_down_by_country(): void

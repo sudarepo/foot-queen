@@ -8,12 +8,6 @@ use Filament\Widgets\ChartWidget;
 use Filament\Widgets\Concerns\InteractsWithPageFilters;
 use Illuminate\Support\Facades\Auth;
 
-/**
- * Where the traffic comes from: pageviews and outbound clicks for the top
- * countries in range, with each country's CTR in its label. Honours every
- * page filter, country included — filtered to one country it's a single bar,
- * which is still the right answer.
- */
 class TrafficByCountryWidget extends ChartWidget
 {
     use InteractsWithPageFilters;
@@ -28,9 +22,9 @@ class TrafficByCountryWidget extends ChartWidget
 
     protected static bool $isLazy = false;
 
-    protected ?string $heading = 'Traffic by country';
+    protected ?string $heading = 'Pageview share by country';
 
-    protected ?string $description = 'Pageviews and outbound clicks per visitor country. Label shows CTR.';
+    protected ?string $description = 'Each country’s percentage of all pageviews matching the current filters.';
 
     protected function getType(): string
     {
@@ -55,44 +49,39 @@ class TrafficByCountryWidget extends ChartWidget
         return [
             'datasets' => [
                 [
-                    'label' => 'Pageviews',
-                    'data' => array_column($rows, 'pageviews'),
+                    'label' => 'Share of pageviews (%)',
+                    'data' => array_column($rows, 'share'),
                     'backgroundColor' => '#e85d22',
-                ],
-                [
-                    'label' => 'Outbound clicks',
-                    'data' => array_column($rows, 'clicks'),
-                    'backgroundColor' => '#3b82f6',
                 ],
             ],
             'labels' => array_map(
-                fn (array $row): string => $row['label'].($row['ctr'] !== null ? " · {$row['ctr']}%" : ''),
+                fn (array $row): string => $row['label']." · {$row['share']}%",
                 $rows,
             ),
         ];
     }
 
     /**
-     * Pageviews, clicks and CTR per country, busiest first, with anything
+     * Pageviews and percentage of filtered pageviews per country, busiest first, with anything
      * past the top TOP_COUNTRIES folded into one "Other" row.
      *
      * @param  array<string, mixed>  $filters  the page's filters (site_id, device, country, from, until)
      * @param  array<int, int>|null  $siteIds  sites the viewer may see; null for an admin
-     * @return array<int, array{country: ?string, label: string, pageviews: int, clicks: int, ctr: ?float}>
+     * @return array<int, array{country: ?string, label: string, pageviews: int, share: float}>
      */
     public static function breakdown(array $filters, ?array $siteIds): array
     {
         $rows = TrafficSummary::query($filters, $siteIds)
-            ->selectRaw('country, sum(pageviews) as pageviews, sum(clicks) as clicks')
-            ->groupBy('country')->get()
+            ->selectRaw('country, sum(pageviews) as pageviews')
+            ->groupBy('country')->havingRaw('sum(pageviews) > 0')->get()
             ->map(fn ($row): array => [
                 'country' => $row->country ?: null,
                 'pageviews' => (int) $row->pageviews,
-                'clicks' => (int) $row->clicks,
             ])
             ->sortByDesc('pageviews')
             ->values();
 
+        $total = $rows->sum('pageviews');
         $top = $rows->take(self::TOP_COUNTRIES);
         $rest = $rows->slice(self::TOP_COUNTRIES);
 
@@ -100,14 +89,13 @@ class TrafficByCountryWidget extends ChartWidget
             $top->push([
                 'country' => 'other',
                 'pageviews' => $rest->sum('pageviews'),
-                'clicks' => $rest->sum('clicks'),
             ]);
         }
 
         return $top->map(fn (array $row): array => [
             ...$row,
             'label' => $row['country'] === 'other' ? 'Other' : CountryDetector::name($row['country']),
-            'ctr' => $row['pageviews'] > 0 ? round(100 * $row['clicks'] / $row['pageviews'], 2) : null,
+            'share' => round(100 * $row['pageviews'] / $total, 2),
         ])->all();
     }
 }
