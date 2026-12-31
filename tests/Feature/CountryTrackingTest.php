@@ -139,6 +139,20 @@ class CountryTrackingTest extends TestCase
         $this->assertSame(['United States' => [0, 4], 'Germany' => [0, 2], 'Unknown' => [0, 1]], array_column($chart['datasets'], 'data', 'label'));
     }
 
+    public function test_country_chart_includes_today_when_start_has_a_time_and_end_is_open(): void
+    {
+        $this->freezeTime();
+        $site = Site::factory()->create();
+        $this->views($site, ['US' => 3]);
+        $this->artisan('traffic:summarize')->assertSuccessful();
+
+        $yesterday = now()->subDay()->toDateString();
+        $chart = TrafficByCountryWidget::dailyChart(['from' => $yesterday.' 10:20:00', 'until' => null], null);
+
+        $this->assertSame([$yesterday, now()->toDateString()], $chart['labels']);
+        $this->assertSame([0, 3], $chart['datasets'][0]['data']);
+    }
+
     public function test_the_country_breakdown_honours_the_page_filters_and_site_access(): void
     {
         $site = Site::factory()->create();

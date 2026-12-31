@@ -4,6 +4,7 @@ namespace App\Filament\Widgets;
 
 use App\Services\CountryDetector;
 use App\Services\TrafficSummary;
+use Carbon\Carbon;
 use Carbon\CarbonPeriod;
 use Filament\Support\RawJs;
 use Filament\Widgets\ChartWidget;
@@ -56,8 +57,9 @@ class TrafficByCountryWidget extends ChartWidget
 
     public static function dailyChart(array $filters, ?array $siteIds): array
     {
-        $filters['from'] ??= now()->subDays(30)->toDateString();
-        $filters['until'] ??= now()->toDateString();
+        // Match the summary table's DATE boundaries even when a picker includes a time.
+        $filters['from'] = filled($filters['from'] ?? null) ? Carbon::parse($filters['from'])->toDateString() : now()->subDays(30)->toDateString();
+        $filters['until'] = filled($filters['until'] ?? null) ? Carbon::parse($filters['until'])->toDateString() : now()->toDateString();
         $days = [];
         foreach (CarbonPeriod::create($filters['from'], $filters['until']) as $day) {
             $days[] = $day->toDateString();
